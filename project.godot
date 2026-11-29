@@ -1,0 +1,32 @@
+; Spirit of a River: Godot 4.7 project (GDScript, Compatibility renderer).
+
+config_version=5
+
+[application]
+
+config/name="Spirit of a River"
+config/description="A contemplative game: a spring spirit brings Iraq's valleys back to life."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="spirit-of-a-river"
+
+[autoload]
+
+Sfx="*res://scripts/audio.gd"
+Saves="*res://scripts/save.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/mode=3
+window/stretch/mode="disabled"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.11, 0.1, 0.18, 1)
