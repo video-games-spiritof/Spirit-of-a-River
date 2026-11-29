@@ -62,7 +62,7 @@ On the map: **white** = not yet available, **glowing blue** = available, **green
 
 **Download:** https://github.com/video-games-spiritof/Spirit-of-a-River/releases/latest
 
-Every push to `main` rebuilds the game for all three platforms and replaces that release (see `.github/workflows/build.yml`). Pushes to other branches and pull requests are built and tested too; their builds are attached to the run in the *Actions* tab.
+Every push to `main` rebuilds the game for all three platforms and replaces that release (see `.github/workflows/build.yml`). Pushes to other branches are built and tested too; their builds are attached to the run in the *Actions* tab.
 
 | Platform | File | How to run |
 |---|---|---|
