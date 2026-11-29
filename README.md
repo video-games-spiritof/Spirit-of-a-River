@@ -60,6 +60,10 @@ On the map: **white** = not yet available, **glowing blue** = available, **green
 
 ## Ready-made builds
 
+**Download:** https://github.com/video-games-spiritof/Spirit-of-a-River/releases/latest
+
+Every push to `main` rebuilds the game for all three platforms and replaces that release (see `.github/workflows/build.yml`). Pushes to other branches and pull requests are built and tested too; their builds are attached to the run in the *Actions* tab.
+
 | Platform | File | How to run |
 |---|---|---|
 | Windows 10/11 (64-bit) | `SpiritOfARiver-windows.zip` | Unzip, double-click `SpiritOfARiver.exe`. If SmartScreen warns: *More info → Run anyway* |
@@ -83,6 +87,8 @@ godot --headless --path . --export-release "Linux"   build/linux/SpiritOfARiver.
 ```
 
 ## Tests
+
+They also run on GitHub before every build; a failing test stops the build.
 
 ```sh
 godot --headless --path . res://tests/test.tscn
@@ -155,5 +161,5 @@ The music and sounds are synthesized (seed 7) and saved as WAVs in `assets/audio
 
 ## Versions
 
-- **v2.0 (now):** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds, headless tests with an auto-playing bot.
+- **v2.0 (now):** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds rebuilt on every push, headless tests with an auto-playing bot.
 - **v1.8 and before:** the Rust/macroquad version (see its README).
