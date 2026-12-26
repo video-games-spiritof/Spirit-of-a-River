@@ -2,7 +2,9 @@
 
 A relaxing, contemplative game inspired by Terra Nil. You are the spirit of a spring in a dry little valley. You lead your stream to sleeping places, wait while they come alive, and grow new branches until the whole valley breathes again, city by city, across Iraq.
 
-This is the **Godot 4.7 port** (GDScript, Compatibility renderer) of the Rust/macroquad game (v1.8). It plays the same: same journey, places, puzzle, story scenes, sound and look. It's built for modest hardware: Intel Macs, old laptops and integrated GPUs.
+It's made with **Godot 4.7** (GDScript, Compatibility renderer), and built for modest hardware: Intel Macs, old laptops and integrated GPUs.
+
+**The look is moving to low poly.** Since v2.1, Nasiriyah and the menu are drawn in 3D in the *Lapis facets* style: cut-stone shapes in turquoise, lapis blue and gold. The other cities keep the pixel art until they're converted. The rules are the same in both.
 
 ## Play
 
@@ -15,6 +17,7 @@ The game shows no text while you play: only the ending line, "The valley breathe
 | Travel between stages | Rest the cursor on a three-waves sign |
 | Pause | `Space` |
 | Fullscreen | `F` or `F11` (starts fullscreen) |
+| Show the frame rate | `F3` |
 | Leave a valley | ⌂ button (top-right), or `Esc` |
 | Leave the map | Menu button, or `Esc` |
 | After the ending | Click to return to the country map |
@@ -88,7 +91,7 @@ godot --headless --path . --export-release "Linux"   build/linux/SpiritOfARiver.
 godot --headless --path . res://tests/test.tscn
 ```
 
-They check the city graph and merges, story placement and line order, that every valley is generated with all places reachable, and they **auto-play** Nasiriyah, Diwaniyah, Najaf and Mosul to the end (a small bot in `tests/autoplay.gd` finds stream paths). About a minute.
+They check the city graph and merges, story placement and line order, that every valley is generated with all places reachable, and they **auto-play** Nasiriyah, Diwaniyah, Najaf and Mosul to the end (a small bot in `tests/autoplay.gd` finds stream paths). They also check that the 3D view lines up with the 2D grid and follows a whole game. About a minute.
 
 Screenshots (needs a display, or `xvfb-run`):
 
@@ -96,7 +99,17 @@ Screenshots (needs a display, or `xvfb-run`):
 godot --path . res://tests/shot.tscn -- <city|menu|map> <seconds of auto-play> out.png [stage]
 ```
 
-## Replacing art
+## Low-poly art
+
+Every 3D object is **built in code** in `scripts/lowpoly/props.gd` from a few flat-shaded parts, with its colours at the top of the file. To replace one with your own model:
+1. Model it in Blender (or any 3D tool): 1 unit = 1 cell, standing on the ground, animals facing +X, colours painted on the vertices.
+2. In Godot, save its mesh as `assets/models/<Name>.res` (`Tree.res`, `Palm.res`, `Deer.res`…). It takes over from the built one.
+
+The four regions share one palette. Only the dry ground (`Stage3D.PALETTES`) and the plants change from region to region.
+
+A valley is drawn in 3D when `Stage3D.supports` knows all of its places. To convert more cities, add the missing places there (waterfall, plunge pool, temple, steles, shrine, Tigris, characters).
+
+## Replacing pixel art
 
 Every sprite is **one PNG per sprite** in `assets/sprites/` (`Tree.png`, `Deer0.png`, `Soldier.png`…), loaded by name. To repaint one:
 1. Open the PNG in your editor (Aseprite, Pixelorama…) and paint over it. Keep transparent pixels transparent; any size works.
@@ -133,14 +146,19 @@ The music and sounds are synthesized (seed 7) and saved as WAVs in `assets/audio
 | `scripts/country.gd` | Cities, links, regions, border and rivers |
 | `scripts/country_map.gd` | The painted map and its markers |
 | `scripts/render.gd` | Island cliffs, ground parameters, y-sorted sprites, temple, rings, numerals, waves sign |
+| `scripts/lowpoly/stage3d.gd` | The 3D view of a stage: island, streams, plants, animals, and the rings and marks over it. Reads the game's state, never changes it |
+| `scripts/lowpoly/props.gd`, `mesh_kit.gd` | The low-poly models, and the tool that builds them |
 | `scripts/gfx.gd` | Sprite loading and drawing, isometric projection, palette, shapes, text |
 | `scripts/audio.gd` | Autoload `Sfx`: music layers and sound effects |
 | `scripts/save.gd` | Autoload `Saves`: 3 slots and volume |
 | `scripts/ctl.gd`, `scripts/layer.gd`, `scripts/rng.gd` | Input state, delegated drawing layers, deterministic noise |
 | `shaders/ground.gdshader` | The ground, computed on the GPU from per-cell data (soil, grass, flowers, water, ponds, chasms, plazas, Tigris) |
 | `shaders/post.gdshader` | Lighting: glow, cloud shadows, light shafts, grading, day tint, vignette |
+| `shaders/land.gdshader`, `water.gdshader`, `prop.gdshader` | The 3D ground (carved by a shore map), lapis water, and objects that grow and sway |
 
-**How a stage is drawn.** Each stage is drawn small (384×266 px) into a `SubViewport`, in three layers: island cliffs, ground (the shader on the island's top face), then sprites sorted by depth. A `TextureRect` scales it to the screen with nearest filtering and the lighting shader. Menus, bubbles and the HUD are drawn on top at screen resolution.
+**How a low-poly stage is drawn.** A fixed orthographic camera at 30° matches the 2D isometric projection exactly, so input, rings and signs work the same. The island is one static mesh; streams are drawn into a small *shore map* that lowers the ground and places the water. Plants are `MultiMesh`es that grow on the GPU. The 3D picture is never taller than 1080 lines (`MAX_LINES` in `main.gd`), then scaled to the screen.
+
+**How a pixel-art stage is drawn.** Each stage is drawn small (384×266 px) into a `SubViewport`, in three layers: island cliffs, ground (the shader on the island's top face), then sprites sorted by depth. A `TextureRect` scales it to the screen with nearest filtering and the lighting shader. Menus, bubbles and the HUD are drawn on top at screen resolution.
 
 ## Tuning knobs
 
@@ -155,5 +173,6 @@ The music and sounds are synthesized (seed 7) and saved as WAVs in `assets/audio
 
 ## Versions
 
-- **v2.0 (now):** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds, headless tests with an auto-playing bot.
+- **v2.1 (now):** Nasiriyah and the menu in low poly (*Lapis facets*): real 3D island, carved streams, lapis water, new plants and animals, `F3` for the frame rate.
+- **v2.0:** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds, headless tests with an auto-playing bot.
 - **v1.8 and before:** the Rust/macroquad version (see its README).

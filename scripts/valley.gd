@@ -533,9 +533,12 @@ func draw_overlay(ci: CanvasItem) -> void:
 		var m := Ctl.mouse
 		var r := 1.0 + sin(time * 4.0) * 0.5
 		var a := 1.0 if tip != -1 else 0.75
-		ci.draw_circle(m, (7.0 + r) * s, Color(0.85, 0.97, 1.0, 0.10 * a))
-		ci.draw_circle(m, (4.0 + r * 0.5) * s, Color(0.9, 1.0, 1.0, 0.22 * a))
-		Gfx.rect(ci, m.x - s, m.y - s, 2.0 * s, 2.0 * s, Color(1, 1, 1, a))
+		if Stage3D.supports(self):
+			Stage3D.draw_wisp(ci, m, s, time)
+		else:
+			ci.draw_circle(m, (7.0 + r) * s, Color(0.85, 0.97, 1.0, 0.10 * a))
+			ci.draw_circle(m, (4.0 + r * 0.5) * s, Color(0.9, 1.0, 1.0, 0.22 * a))
+			Gfx.rect(ci, m.x - s, m.y - s, 2.0 * s, 2.0 * s, Color(1, 1, 1, a))
 		if paused:
 			Gfx.rect(ci, 0, 0, screen.x, screen.y, Color(0.13, 0.12, 0.2, 0.25))
 
@@ -554,8 +557,10 @@ func draw_overlay(ci: CanvasItem) -> void:
 		width = Gfx.text_width(title, ts)
 		var tx := (screen.x - width) / 2.0
 		var ty := screen.y * 0.45
-		Gfx.text(ci, title, tx + 2.0, ty + 2.0, ts, Color(0.13, 0.12, 0.2, 0.5 * fa))
-		Gfx.text(ci, title, tx, ty, ts, Color(1.0, 0.98, 0.93, fa))
+		var low := Stage3D.supports(self)
+		var shade := Color(1.0, 0.97, 0.88, 0.8 * fa) if low else Color(0.13, 0.12, 0.2, 0.5 * fa)
+		Gfx.text(ci, title, tx + 2.0, ty + 2.0, ts, shade)
+		Gfx.text(ci, title, tx, ty, ts, Color(0.08, 0.15, 0.36, fa) if low else Color(1.0, 0.98, 0.93, fa))
 
 
 func _draw_hud(ci: CanvasItem, _s: float) -> void:
