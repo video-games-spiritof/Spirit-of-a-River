@@ -22,6 +22,11 @@ const SWAY := {
 	"Reeds": 3.0, "TallReeds": 3.0, "Grass": 3.0, "Crown0": 0.4, "Crown1": 0.4, "Crown2": 0.4,
 }
 
+## The temple's terraces: [half width, height of the top].
+const TIERS := [[1.55, 0.58], [1.2, 1.1], [0.85, 1.58], [0.5, 2.05]]
+const SAND := Color("efe0b8")
+const SKIN := Color("d8a070")
+
 static var _cache := {}
 
 
@@ -171,6 +176,65 @@ static func _make(k: MeshKit, name: String) -> void:
 			_swimmer(k, Color("f3e6c8"), Color("0f7f6c"), GOLD, 0.8)
 		"Pelican":
 			_swimmer(k, Color.WHITE, Color.WHITE, Color("f2a13a"), 1.25)
+		"Heron":
+			for z in [-0.05, 0.05]:
+				k.cyl(0.015, 0.015, 0.36, 3, MeshKit.at(Vector3(0, 0.18, z)), GOLD)
+			k.gem(0.15, 0, 0.0, MeshKit.at(Vector3(0, 0.44, 0), Vector3(1.6, 0.8, 0.8)), Color("e9eef5"))
+			k.cyl(0.025, 0.045, 0.34, 4, MeshKit.at(Vector3(0.2, 0.62, 0), Vector3.ONE, Vector3(0, 0, -0.25)), Color("e9eef5"))
+			k.gem(0.06, 0, 0.0, MeshKit.at(Vector3(0.25, 0.8, 0)), LAPIS)
+			k.cyl(0.0, 0.025, 0.2, 4, MeshKit.at(Vector3(0.38, 0.79, 0), Vector3.ONE, Vector3(0, 0, -PI / 2.0)), GOLD)
+		"Wolf":
+			_beast(k, Color("8f98ad"), 0.24, Vector3(0.62, 0.22, 0.2), Vector3(0.14, 0.2, 0.14), 0.12, 0.2, INK)
+			k.cyl(0.02, 0.07, 0.34, 5, MeshKit.at(Vector3(-0.44, 0.36, 0), Vector3.ONE, Vector3(0, 0, 1.0)), Color("c4cbda"))
+		"Fountain", "FountainWet":
+			k.cyl(0.46, 0.5, 0.2, 8, MeshKit.at(Vector3(0, 0.1, 0)), SAND)
+			k.cyl(0.38, 0.38, 0.02, 8, MeshKit.at(Vector3(0, 0.21, 0)), Color("3474d6") if name == "FountainWet" else Color("b98d55"))
+			k.cyl(0.07, 0.11, 0.34, 6, MeshKit.at(Vector3(0, 0.3, 0)), GOLD)
+			k.cyl(0.16, 0.08, 0.07, 6, MeshKit.at(Vector3(0, 0.48, 0)), LAPIS)
+		"Stele":
+			k.box(Vector3(1.3, 0.16, 1.3), MeshKit.at(Vector3(0, 0.08, 0)), SAND)
+			k.box(Vector3(0.8, 0.14, 0.6), MeshKit.at(Vector3(0, 0.23, 0)), GOLD)
+			k.cyl(0.3, 0.42, 1.2, 4, MeshKit.at(Vector3(0, 0.9, 0), Vector3(1.1, 1, 0.7), Vector3(0, PI / 4.0, 0)), LAPIS)
+			k.cyl(0.0, 0.34, 0.26, 4, MeshKit.at(Vector3(0, 1.63, 0), Vector3(1.1, 1, 0.8), Vector3(0, PI / 4.0, 0)), GOLD)
+		"Shrine":
+			for x in [-0.82, 0.82]:
+				k.box(Vector3(0.42, 0.16, 0.42), MeshKit.at(Vector3(x, 0.1, 0)), GOLD)
+				k.box(Vector3(0.28, 1.5, 0.28), MeshKit.at(Vector3(x, 0.9, 0)), LAPIS)
+				for y in [0.55, 1.15]:
+					k.box(Vector3(0.33, 0.07, 0.33), MeshKit.at(Vector3(x, y, 0)), GOLD)
+			k.box(Vector3(2.3, 0.22, 0.44), MeshKit.at(Vector3(0, 1.78, 0)), GOLD)
+			k.box(Vector3(2.05, 0.2, 0.36), MeshKit.at(Vector3(0, 1.98, 0)), LAPIS)
+			for x in [-0.8, -0.4, 0.0, 0.4, 0.8]:
+				k.box(Vector3(0.2, 0.16, 0.3), MeshKit.at(Vector3(x, 2.15, 0)), GOLD)
+		"Temple":
+			_temple(k)
+		"Cesar":
+			_person(k, Color("d9a23a"), Color("6b4a34"), SKIN, 0.0)
+			k.box(Vector3(0.06, 0.62, 0.46), MeshKit.at(Vector3(-0.19, 0.6, 0), Vector3.ONE, Vector3(0, 0, -0.18)), Color("c23b2c"))
+			k.gem(0.16, 0, 0.0, MeshKit.at(Vector3(-0.02, 1.14, 0)), GOLD)
+			k.box(Vector3(0.34, 0.14, 0.05), MeshKit.at(Vector3(-0.04, 1.32, 0)), Color("c23b2c"))
+		"Soldier":
+			_person(k, Color("b23a2e"), Color("6b4a34"), SKIN, 0.0)
+			k.gem(0.155, 0, 0.0, MeshKit.at(Vector3(-0.02, 1.14, 0)), Color("9aa3b5"))
+			k.cyl(0.2, 0.2, 0.05, 8, MeshKit.at(Vector3(0.12, 0.62, -0.26), Vector3.ONE, Vector3(PI / 2.0, 0, 0)), GOLD)
+			k.cyl(0.018, 0.018, 1.5, 4, MeshKit.at(Vector3(0.1, 0.75, 0.28)), TRUNK)
+			k.cyl(0.0, 0.05, 0.18, 4, MeshKit.at(Vector3(0.1, 1.58, 0.28)), Color("c9d0dd"))
+		"Altair":
+			_person(k, Color("3a6bd0"), Color("2a3f7a"), SKIN, 0.0)
+			k.gem(0.15, 0, 0.0, MeshKit.at(Vector3(-0.03, 1.14, 0)), Color("5a3524"))
+		"Samira":
+			_person(k, Color("e07a9a"), Color("e07a9a"), SKIN, 0.62)
+			k.gem(0.16, 0, 0.0, MeshKit.at(Vector3(-0.04, 1.13, 0)), Color("3a2230"))
+			k.box(Vector3(0.09, 0.42, 0.22), MeshKit.at(Vector3(-0.14, 0.9, 0)), Color("3a2230"))
+		"Adam":
+			_person(k, Color("9a7a3a"), Color("9a7a3a"), SKIN, 0.62)
+			k.gem(0.145, 0, 0.0, MeshKit.at(Vector3(-0.04, 1.14, 0)), Color("f3efe6"))
+			k.cyl(0.09, 0.0, 0.3, 5, MeshKit.at(Vector3(0.12, 0.88, 0)), Color("f3efe6"))
+			k.cyl(0.02, 0.025, 1.3, 4, MeshKit.at(Vector3(0.2, 0.65, 0.26)), Color("6b4a34"))
+		"Cain":
+			_person(k, Color("1b9d86"), Color("4a3a30"), SKIN, 0.0)
+			k.gem(0.15, 0, 0.0, MeshKit.at(Vector3(-0.03, 1.15, 0)), Color("22202c"))
+			k.box(Vector3(0.24, 0.07, 0.3), MeshKit.at(Vector3(0, 0.88, 0)), Color("d9412f"))
 		"BirdBody":
 			k.gem(0.09, 0, 0.0, MeshKit.at(Vector3.ZERO, Vector3(1.9, 0.8, 0.8)), LAPIS)
 		"BirdWings":
@@ -208,6 +272,46 @@ static func _frond(k: MeshKit, o: Vector3, yaw: float, length: float, up: float,
 			var b1 := b0 + Vector3(0, -p[1][1] * 0.45, z * p[1][1])
 			k.sheet(o + b * a0, o + b * b0, o + b * b1, col)
 			k.sheet(o + b * a0, o + b * b1, o + b * a1, col)
+
+
+## A standing person facing +x; `robe` is the height of a long robe, or 0 for legs.
+static func _person(k: MeshKit, top: Color, low: Color, skin: Color, robe: float) -> void:
+	if robe > 0.0:
+		k.cyl(0.13, 0.24, robe, 7, MeshKit.at(Vector3(0, robe / 2.0, 0)), low)
+	else:
+		for z in [-0.08, 0.08]:
+			k.box(Vector3(0.11, 0.4, 0.11), MeshKit.at(Vector3(0, 0.2, z)), low)
+		k.cyl(0.15, 0.2, 0.16, 7, MeshKit.at(Vector3(0, 0.44, 0)), top.darkened(0.15))
+	k.cyl(0.16, 0.13, 0.42, 7, MeshKit.at(Vector3(0, 0.7, 0), Vector3(0.85, 1, 1.15)), top)
+	for z in [-1.0, 1.0]:
+		k.box(Vector3(0.08, 0.36, 0.08), MeshKit.at(Vector3(0.04, 0.7, z * 0.22), Vector3.ONE, Vector3(z * -0.2, 0, 0.25)), top.lightened(0.08))
+		k.gem(0.05, 0, 0.0, MeshKit.at(Vector3(0.1, 0.52, z * 0.26)), skin)
+	k.gem(0.135, 0, 0.0, MeshKit.at(Vector3(0.02, 1.05, 0)), skin)
+
+
+## The water temple: a ziggurat of glazed brick and gold, its stair facing +z.
+static func _temple(k: MeshKit) -> void:
+	k.box(Vector3(4.0, 0.14, 4.0), MeshKit.at(Vector3(0, -0.05, 0)), SAND)
+	var y := 0.0
+	for t in TIERS.size():
+		var half: float = TIERS[t][0]
+		var top: float = TIERS[t][1]
+		k.cyl((half - 0.07) * sqrt(2.0), half * sqrt(2.0), top - y, 4, MeshKit.at(Vector3(0, (top + y) / 2.0, 0), Vector3.ONE, Vector3(0, PI / 4.0, 0)), LAPIS.lightened(0.05 * t))
+		k.box(Vector3(half * 2.0 - 0.04, 0.07, half * 2.0 - 0.04), MeshKit.at(Vector3(0, top, 0)), GOLD)
+		var teeth := 6 - t
+		for i in teeth + 1:
+			var u := (half - 0.12) * (2.0 * i / teeth - 1.0)
+			for s in [-1.0, 1.0]:
+				k.box(Vector3(0.12, 0.11, 0.12), MeshKit.at(Vector3(u, top + 0.08, s * (half - 0.1))), GOLD)
+				k.box(Vector3(0.12, 0.11, 0.12), MeshKit.at(Vector3(s * (half - 0.1), top + 0.08, u)), GOLD)
+		y = top
+	k.box(Vector3(0.36, 0.36, 0.06), MeshKit.at(Vector3(0, 1.77, 0.48)), Color("14265c"))
+	var steps := 12
+	for i in steps:
+		var h := 1.6 * (1.0 - float(i) / steps)
+		k.box(Vector3(0.72, h, 0.13), MeshKit.at(Vector3(0, h / 2.0, 0.6 + i * 0.12)), SAND)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(0.12, 0.14, 2.2), MeshKit.at(Vector3(s * 0.42, 0.88, 1.28), Vector3.ONE, Vector3(atan2(1.6, 1.44), 0, 0)), GOLD)
 
 
 ## A four-legged animal: body, neck, head, ears or horns.

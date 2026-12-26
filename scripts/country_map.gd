@@ -1,177 +1,220 @@
-## The map of Iraq between valleys: a small painted pixel picture (green spreads
-## around revitalized cities, rivers fill with water) and the city markers.
+## The map of Iraq between valleys: a floating slab of cut stone. Turquoise
+## spreads around revitalized cities and the rivers fill again.
 class_name CountryMap
 extends RefCounted
 
 const LON0 := 38.79
 const LAT1 := 37.38
 const KX := 0.84 # cos(33°)
-const LONG_SIDE := 260.0
+## Size of a facet and reach of a revitalized city, in degrees.
+const FACET := 0.27
+const REACH := 0.8
 
-const BG := Color8(0x21, 0x1f, 0x33)
-const SAND := Color8(0xd9, 0xa0, 0x66)
-const SAND_L := Color8(0xee, 0xc3, 0x9a)
-const SAND_D := Color8(0xcd, 0x94, 0x5c)
-const BED := Color8(0xa8, 0x78, 0x4a)
-const EDGE := Color8(0x45, 0x28, 0x3c)
-const G := Color8(0x6a, 0xbe, 0x30)
-const GL := Color8(0x99, 0xe5, 0x50)
-const GD := Color8(0x4b, 0x69, 0x2f)
-const WATER := Color8(0x63, 0x9b, 0xff)
-const WATER_L := Color8(0x5f, 0xcd, 0xe4)
+const SAND := [Color("e6c796"), Color("dcb67f"), Color("efd8ae")]
+const STONE := Color("b9b3a6")
+const LIVE := [Color("2fa58c"), Color("48b894"), Color("8acca0")]
+const BED := Color("b98d55")
 
-var texture: ImageTexture
-var img_size: Vector2
-## Image pixels per (lon·cosφ, lat) degree, and image-space origin.
+var screen: Vector2
 var deg: float
 var origin: Vector2
-var screen: Vector2
+var _mesh: ArrayMesh
+var _outline := PackedVector2Array()
+var _healed := []
 
 
 func _init(done: Array, seed: int, scr: Vector2) -> void:
 	screen = Vector2(maxf(scr.x, 1.0), maxf(scr.y, 1.0))
-	if screen.x >= screen.y:
-		img_size = Vector2(LONG_SIDE, roundf(LONG_SIDE * screen.y / screen.x))
-	else:
-		img_size = Vector2(roundf(LONG_SIDE * screen.x / screen.y), LONG_SIDE)
-	var wdeg := (48.57 - LON0) * KX
-	var hdeg := LAT1 - 29.06
-	deg = minf(img_size.x * 0.92 / wdeg, img_size.y * 0.92 / hdeg)
-	origin = (img_size - Vector2(wdeg, hdeg) * deg) / 2.0
-	_paint(done, seed)
+	var size := Vector2((48.57 - LON0) * KX, LAT1 - 29.06)
+	deg = minf(screen.x * 0.9 / size.x, screen.y * 0.86 / size.y)
+	origin = (screen - size * deg) / 2.0 - Vector2(0, screen.y * 0.02)
+	for i in Country.CITY_COUNT:
+		if done[i]:
+			_healed.append(_flat(Vector2(Country.CITIES[i][1], Country.CITIES[i][2])))
+	_build(seed)
 
 
-func to_img(geo: Vector2) -> Vector2:
-	return origin + Vector2((geo.x - LON0) * KX, LAT1 - geo.y) * deg
+## Longitude/latitude to degrees on the page.
+static func _flat(geo: Vector2) -> Vector2:
+	return Vector2((geo.x - LON0) * KX, LAT1 - geo.y)
 
 
-func to_geo(p: Vector2) -> Vector2:
-	var d := (p - origin) / deg
-	return Vector2(d.x / KX + LON0, LAT1 - d.y)
-
-
-## Image pixel → screen scale.
-func px() -> float:
-	return screen.x / img_size.x
+func to_screen(geo: Vector2) -> Vector2:
+	return origin + _flat(geo) * deg
 
 
 func city_screen(i: int) -> Vector2:
-	var c: Array = Country.CITIES[i]
-	return to_img(Vector2(c[1], c[2])) * px()
+	return to_screen(Vector2(Country.CITIES[i][1], Country.CITIES[i][2]))
 
 
 func stale(scr: Vector2) -> bool:
 	return (screen - scr).length() > 1.0
 
 
-static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-6), 0.0, 1.0)
-	return (a + ab * t - p).length()
+## How alive the land is here: above 0 near a revitalized city.
+func _life(p: Vector2, seed: int) -> float:
+	var g := -1.0
+	for c in _healed:
+		g = maxf(g, 1.0 - p.distance_to(c) / REACH)
+	return g + (Rng.fbm(p.x * 1.6, p.y * 1.6, seed + 3, 2) - 0.5) * 0.4
 
 
-func _paint(done: Array, seed: int) -> void:
-	var w := int(img_size.x)
-	var h := int(img_size.y)
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+## The relief: gentle everywhere, mountains in the north-east.
+static func _height(p: Vector2, seed: int) -> float:
+	var ridge := clampf((p.x - 3.0 - p.y * 0.9) / 2.2, 0.0, 1.0)
+	return Rng.value_noise(p.x * 1.7, p.y * 1.7, seed) * 0.16 + ridge * (0.15 + 0.75 * Rng.value_noise(p.x * 2.6 + 9.0, p.y * 2.6, seed + 1))
+
+
+func _build(seed: int) -> void:
 	var border := PackedVector2Array()
-	for g in Country.BORDER:
-		border.append(to_img(g))
-	var mask := PackedByteArray()
-	mask.resize(w * h)
-	for y in h:
-		for x in w:
-			mask[y * w + x] = 1 if Geometry2D.is_point_in_polygon(Vector2(x + 0.5, y + 0.5), border) else 0
-	# Distance to the nearest river, stamped around each segment (only nearby pixels matter).
-	var river_d := PackedFloat32Array()
-	river_d.resize(w * h)
-	river_d.fill(INF)
+	for k in Country.BORDER.size():
+		var a := _flat(Country.BORDER[k])
+		var b := _flat(Country.BORDER[(k + 1) % Country.BORDER.size()])
+		var n := maxi(int(a.distance_to(b) / 0.2), 1)
+		for i in n:
+			border.append(a.lerp(b, float(i) / n))
+	var pts := border.duplicate()
+	for j in 33:
+		for i in 33:
+			var p := Vector2(i + (0.5 if j % 2 else 0.0) + (Rng.hashf(i, j, 71) - 0.5) * 0.6, j + (Rng.hashf(i, j, 72) - 0.5) * 0.6) * FACET
+			if not Geometry2D.is_point_in_polygon(p, border):
+				continue
+			var clear := true
+			for b in border:
+				if p.distance_to(b) < 0.12:
+					clear = false
+					break
+			if clear:
+				pts.append(p)
+
+	var v := PackedVector2Array()
+	var col := PackedColorArray()
+	var put := func(q: Array, c: Color):
+		for p in q:
+			v.append(origin + p * deg)
+			col.append(c)
+	# The slab's sides: a gold band over lapis rock with a ragged foot.
+	for k in border.size():
+		var a := border[k]
+		var b := border[(k + 1) % border.size()]
+		var shade := 0.72 + 0.3 * clampf((b - a).normalized().x * -0.5 + 0.5, 0.0, 1.0) + 0.08 * Rng.hashf(k, 1, 73)
+		var da := 0.34 + 0.16 * Rng.hashf(k, 2, 73)
+		var db := 0.34 + 0.16 * Rng.hashf((k + 1) % border.size(), 2, 73)
+		var g := Vector2(0, 0.13)
+		for band in [[Vector2.ZERO, Vector2.ZERO, g, g, "dba93a"], [g, g, Vector2(0, da), Vector2(0, db), "2450b4"]]:
+			var c := Color(band[4]).darkened(clampf(1.0 - shade, 0.0, 0.5))
+			put.call([a + band[0], b + band[1], b + band[3], a + band[0], b + band[3], a + band[2]], c)
+	# The top, facet by facet, lit from the upper right like the valleys.
+	var sun := Vector3(0.45, -0.35, 0.82).normalized()
+	var ids := Geometry2D.triangulate_delaunay(pts)
+	for t in range(0, ids.size(), 3):
+		var q := [pts[ids[t]], pts[ids[t + 1]], pts[ids[t + 2]]]
+		var m: Vector2 = (q[0] + q[1] + q[2]) / 3.0
+		if not Geometry2D.is_point_in_polygon(m, border):
+			continue
+		var h := []
+		for p in q:
+			h.append(Vector3(p.x, p.y, _height(p, seed)))
+		var n: Vector3 = (h[1] - h[0]).cross(h[2] - h[0]).normalized()
+		if n.z < 0.0:
+			n = -n
+		var r := Rng.hashf(t, 5, 74)
+		var k := 0 if r < 0.55 else (1 if r < 0.8 else 2)
+		var c: Color = SAND[k].lerp(STONE, clampf((h[0].z - 0.22) * 2.5, 0.0, 0.8))
+		if _life(m, seed) > 0.0:
+			c = LIVE[k]
+		put.call(q, c.darkened(clampf((0.86 - n.dot(sun)) * 0.7, -0.1, 0.32)) if n.dot(sun) < 0.86 else c.lightened((n.dot(sun) - 0.86) * 0.9))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_COLOR] = col
+	_mesh = ArrayMesh.new()
+	_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	for b in border:
+		_outline.append(origin + b * deg)
+	_outline.append(_outline[0])
+	_find_rivers(seed)
+
+
+var _dry := []
+var _wet := []
+
+
+## Split the rivers into dry and flowing runs, with softened bends.
+func _find_rivers(seed: int) -> void:
 	for r in [Country.TIGRIS, Country.EUPHRATES, Country.SHATT]:
-		for s in range(r.size() - 1):
-			var a := to_img(r[s])
-			var b := to_img(r[s + 1])
-			for y in range(maxi(int(minf(a.y, b.y)) - 3, 0), mini(int(maxf(a.y, b.y)) + 4, h)):
-				for x in range(maxi(int(minf(a.x, b.x)) - 3, 0), mini(int(maxf(a.x, b.x)) + 4, w)):
-					var k := y * w + x
-					river_d[k] = minf(river_d[k], _seg_dist(Vector2(x + 0.5, y + 0.5), a, b))
-	var healed := []
-	for i in Country.CITY_COUNT:
-		if done[i]:
-			var c: Array = Country.CITIES[i]
-			healed.append(to_img(Vector2(c[1], c[2])))
-	var radius := deg * 0.75
-	for y in h:
-		for x in w:
-			var k := y * w + x
-			var p := Vector2(x + 0.5, y + 0.5)
-			var n := Rng.fbm(x * 0.06, y * 0.06, seed + 3, 3)
-			var col: Color
-			if not mask[k]:
-				col = (SAND if n > 0.55 else SAND_D).lerp(BG, 0.62)
+		var pts := PackedVector2Array()
+		for i in r.size() - 1:
+			for k in 6:
+				pts.append(_flat(r[i].lerp(r[i + 1], k / 6.0)))
+		pts.append(_flat(r[r.size() - 1]))
+		for _s in 4:
+			var o := pts.duplicate()
+			for i in range(1, pts.size() - 1):
+				o[i] = (pts[i - 1] + pts[i] * 2.0 + pts[i + 1]) / 4.0
+			pts = o
+		var line := PackedVector2Array()
+		for p in pts:
+			line.append(origin + p * deg)
+		_dry.append(line)
+		var run := PackedVector2Array()
+		for i in pts.size():
+			if _life(pts[i], seed) > 0.0:
+				run.append(line[i])
 			else:
-				var on_border := x == 0 or y == 0 or x == w - 1 or y == h - 1 \
-					or not mask[k - 1] or not mask[k + 1] or not mask[k - w] or not mask[k + w]
-				# Green spreads around revitalized cities (noisy edge).
-				var g := -1.0
-				for c in healed:
-					g = maxf(g, 1.0 - (p - c).length() / radius)
-				g += (n - 0.5) * 0.45
-				var river := river_d[k]
-				if on_border:
-					col = EDGE
-				elif river < 1.1:
-					col = WATER if g > 0.0 else BED
-				elif river < 1.8 and g > 0.0:
-					col = WATER_L
-				elif g > 0.08:
-					col = GL if Rng.hashf(x, y, seed) < 0.08 or n > 0.6 else G
-				elif g > 0.0:
-					col = GD
-				elif n > 0.62:
-					col = SAND_L
-				elif n < 0.38:
-					col = SAND_D
-				else:
-					col = SAND
-			img.set_pixel(x, y, col)
-	texture = ImageTexture.create_from_image(img)
+				if run.size() > 1:
+					_wet.append(run)
+				run = PackedVector2Array()
+		if run.size() > 1:
+			_wet.append(run)
 
 
 ## The city under the mouse, or -1.
 func hovered(mouse: Vector2) -> int:
 	for i in Country.CITY_COUNT:
-		if (mouse - city_screen(i)).length() < px() * 5.0:
+		if mouse.distance_to(city_screen(i)) < screen.y * 0.032:
 			return i
 	return -1
+
+
+func draw(ci: CanvasItem) -> void:
+	ci.draw_mesh(_mesh, null)
+	ci.draw_polyline(_outline, Color("f6e3b4"), maxf(deg * 0.025, 1.5), true)
+	for l in _dry:
+		ci.draw_polyline(l, BED, deg * 0.075, true)
+	for l in _wet:
+		ci.draw_polyline(l, Color("eaf6ff"), deg * 0.115, true)
+	for l in _wet:
+		ci.draw_polyline(l, Color("2458c4"), deg * 0.075, true)
 
 
 ## City markers: a leaf when revitalized, glowing blue when open, white otherwise;
 ## the hovered city's name above it.
 func draw_markers(ci: CanvasItem, done: Array, time: float, hover: int) -> void:
-	var p_ := px()
+	var u := screen.y / 180.0
 	var open := Country.unlocked(done)
 	for i in Country.CITY_COUNT:
 		var p := city_screen(i)
 		var pulse := 0.5 + 0.5 * sin(time * 1.8 + i)
-		var lift := 1.2 if hover == i else 1.0
-		var r := p_ * 2.4 * lift
+		var r := u * 2.6 * (1.2 if hover == i else 1.0)
 		if done[i]:
-			var s := maxf(p_ * 1.1 * lift, 1.0)
-			Gfx.spr_scaled(ci, "Leaf", p.x - 3.5 * s, p.y - 3.5 * s, s)
+			ci.draw_circle(p, r * 1.35, Color(Icons.INK, 0.85), true, -1.0, true)
+			ci.draw_circle(p, r * 1.18, Icons.PAPER, true, -1.0, true)
+			Icons.draw(ci, "Leaf", p, r * 1.7)
 		elif open[i]:
-			ci.draw_circle(p, r * (2.2 + 0.4 * pulse), Color(0.39, 0.61, 1.0, 0.12 + 0.08 * pulse))
-			ci.draw_circle(p, r * 1.5, Color(0.37, 0.80, 0.89, 0.25 + 0.15 * pulse))
-			ci.draw_circle(p, r * 1.08, Color(0.13, 0.12, 0.2, 0.6))
-			ci.draw_circle(p, r, Color(0.39, 0.61, 1.0, 1.0))
-			ci.draw_circle(p - Vector2(r, r) * 0.3, r * 0.35, Color(0.80, 0.86, 0.99, 0.9))
+			ci.draw_circle(p, r * (2.3 + 0.5 * pulse), Color(0.2, 0.45, 0.95, 0.16 + 0.1 * pulse), true, -1.0, true)
+			ci.draw_circle(p, r * 1.6, Color(0.9, 0.97, 1.0, 0.45 + 0.25 * pulse), true, -1.0, true)
+			ci.draw_circle(p, r * 1.15, Icons.INK, true, -1.0, true)
+			ci.draw_circle(p, r * 0.98, Color("3b82f0"), true, -1.0, true)
+			ci.draw_circle(p - Vector2(r, r) * 0.3, r * 0.3, Icons.FOAM, true, -1.0, true)
 		else:
-			ci.draw_circle(p, r * 1.08, Color(0.13, 0.12, 0.2, 0.55))
-			ci.draw_circle(p, r * 0.85, Color(1, 1, 1, 0.92))
+			ci.draw_circle(p, r * 0.98, Color(Icons.INK, 0.6), true, -1.0, true)
+			ci.draw_circle(p, r * 0.78, Color.WHITE, true, -1.0, true)
 	if hover != -1:
 		var p := city_screen(hover)
-		var size := clampf(screen.y / 30.0, 16.0, 30.0)
+		var size := clampf(screen.y / 28.0, 16.0, 34.0)
 		var name := Country.city_name(hover)
-		var x := p.x - Gfx.text_width(name, size) / 2.0
-		var y := p.y - p_ * 5.5
-		Gfx.text(ci, name, x + 2.0, y + 2.0, size, Color(0.13, 0.12, 0.2, 0.7))
-		Gfx.text(ci, name, x, y, size, Color(1.0, 0.98, 0.93, 1.0))
+		var w := Gfx.text_width(name, size)
+		var y := p.y - u * 7.0
+		Gfx.rect(ci, p.x - w / 2.0 - size * 0.5, y - size * 1.05, w + size, size * 1.45, Color(Icons.INK, 0.85))
+		Gfx.text(ci, name, p.x - w / 2.0, y, size, Icons.PAPER)

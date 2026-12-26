@@ -6,6 +6,7 @@ render_mode specular_disabled, ambient_light_disabled;
 #include "res://shaders/lapis.gdshaderinc"
 
 uniform float now;
+uniform float fade = 1.0;
 
 void vertex() {
 	vec4 k = INSTANCE_CUSTOM;
@@ -22,6 +23,11 @@ void vertex() {
 }
 
 void fragment() {
+	// Fading objects dissolve through a fine grid, so nothing needs sorting.
+	vec2 g = mod(FRAGCOORD.xy, 4.0);
+	if (fade < 1.0 && fract((g.x * 5.0 + g.y * 7.0) / 16.0) + 0.03 > fade) {
+		discard;
+	}
 	ALBEDO = COLOR.rgb;
 	EMISSION = COLOR.rgb * sky_light(NORMAL, INV_VIEW_MATRIX);
 }

@@ -13,22 +13,26 @@ const RES := 4
 const FAR := 1.5
 const FLOW := 0.35
 const N := 24
+## The middle of the Tigris, along the back edge of Mosul.
+const TIGRIS_Z := 1.1
 
 const PALETTES := {
 	World.Biome.MARSHES: ["9c8163", "8b7053", "b09676", "6b523d"],
-	World.Biome.PLAINS: ["e6c796", "dcb67f", "efd8ae", "b98d55"],
-	World.Biome.DESERT: ["f0dcb2", "e8cf9e", "f7e8c8", "cda571"],
+	World.Biome.PLAINS: ["d9b680", "cfa56c", "e3c799", "a87c49"],
+	World.Biome.DESERT: ["dfc79a", "d5b985", "e8d6b2", "b8925f"],
 	World.Biome.MOUNTAINS: ["b9b3a6", "a9a297", "c9c4b8", "85796c"],
 }
-## Places this renderer can show; valleys with others keep the 2D one for now.
-const KINDS := [World.POND, World.GROVE, World.MEADOW, World.OLD_TREE, World.BASIN, World.MARSH]
 const MARSH_REEDS := [[-0.7, -0.5], [-0.2, -0.85], [0.5, -0.6], [0.85, 0.1], [0.35, 0.55], [-0.4, 0.45], [-0.9, 0.2], [0.05, -0.05], [0.6, 0.85], [-0.6, 0.9]]
 
 var camera := Camera3D.new()
 var _sun := DirectionalLight3D.new()
 var _land := MeshInstance3D.new()
 var _water := MeshInstance3D.new()
-var _fall := MeshInstance3D.new()
+## Built with the stage: rocks, falls, plazas.
+var _extras := []
+## Falling water: [material, place it follows or null].
+var _falls := []
+var _actors := {}
 var _land_mat := ShaderMaterial.new()
 var _water_mat := ShaderMaterial.new()
 var _prop_mat := ShaderMaterial.new()
@@ -50,23 +54,13 @@ var _critters := {}
 var _slow := 0.0
 
 
-static func supports(v: Valley) -> bool:
-	if v == null or v.stages.size() != 1 or v.scene != null:
-		return false
-	var w: World = v.stages[0].world
-	if w.source != World.Source.SPRING:
-		return false
-	return w.sites.all(func(s): return KINDS.has(s.kind))
-
-
 func _init() -> void:
 	_land_mat.shader = preload("res://shaders/land.gdshader")
 	_water_mat.shader = preload("res://shaders/water.gdshader")
 	_prop_mat.shader = preload("res://shaders/prop.gdshader")
 	for p in [["live_a", "2fa58c"], ["live_b", "48b894"], ["live_c", "8acca0"], ["pale", "98c9a8"]]:
 		_land_mat.set_shader_parameter(p[0], Color(p[1]))
-	for p in [["deep", "1a49b0"], ["light", "3474d6"], ["foam", "eaf6ff"]]:
-		_water_mat.set_shader_parameter(p[0], Color(p[1]))
+	_paint_lapis(_water_mat)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = 1.0
 	camera.far = 110.0
@@ -80,17 +74,20 @@ func _init() -> void:
 	_sun.shadow_normal_bias = 2.0
 	add_child(_sun)
 	_sun.look_at_from_position(Vector3(9, 17, 3), Vector3.ZERO)
-	for m in [_land, _water, _fall]:
+	for m in [_land, _water]:
 		add_child(m)
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_fall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_water.mesh = _water_mesh()
 	_water.material_override = _water_mat
-	_fall.material_override = _prop_mat
 	for k in 3:
 		var c := _instance("Cloud")
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_clouds.append(c)
+
+
+static func _paint_lapis(m: ShaderMaterial) -> void:
+	for p in [["deep", "1a49b0"], ["light", "3474d6"], ["foam", "eaf6ff"]]:
+		m.set_shader_parameter(p[0], Color(p[1]))
 
 
 func _instance(kind: String) -> MeshInstance3D:
@@ -104,7 +101,7 @@ func _instance(kind: String) -> MeshInstance3D:
 # --- Per frame ----------------------------------------------------------------
 ## Show `stage`; `view` is the picture's size in canvas pixels, whose middle is
 ## the canvas's middle.
-func show_stage(stage: Valley.Stage, view: Vector2, time: float, dt: float) -> void:
+func show_stage(stage: Valley.Stage, view: Vector2, time: float, dt: float, actors := []) -> void:
 	var fresh := stage != _stage
 	if fresh:
 		_stage = stage
@@ -128,8 +125,15 @@ func show_stage(stage: Valley.Stage, view: Vector2, time: float, dt: float) -> v
 	_prop_mat.set_shader_parameter("now", time)
 	var fill := PackedFloat32Array()
 	fill.resize(12)
+	var tigris := 0
 	for k in stage.world.sites.size():
 		fill[k + 1] = stage.world.sites[k].progress()
+		if stage.world.sites[k].kind == World.TIGRIS:
+			tigris = k + 1
+	_water_mat.set_shader_parameter("tigris", tigris)
+	for f in _falls:
+		f[0].set_shader_parameter("now", time)
+		f[0].set_shader_parameter("progress", 1.0 if f[1] == null else f[1].progress())
 	_water_mat.set_shader_parameter("fill", fill)
 
 	_slow -= dt
@@ -138,6 +142,7 @@ func show_stage(stage: Valley.Stage, view: Vector2, time: float, dt: float) -> v
 		_paint_cells()
 		_plant(time, fresh)
 	_move_critters(time, dt)
+	_move_actors(actors, time)
 	for k in 3:
 		var side: Array = [[-16.5, -7.0], [16.0, -7.5], [18.5, 4.0]][k]
 		_clouds[k].position = target + camera.basis.x * (side[0] + sin(time * 0.05 + k * 2.0) * 0.8) + camera.basis.y * side[1] + camera.basis.z * 20.0
@@ -159,6 +164,13 @@ func _rebuild(time: float) -> void:
 		for n in c.nodes:
 			n.queue_free()
 	_critters.clear()
+	for n in _extras:
+		n.queue_free()
+	_extras.clear()
+	_falls.clear()
+	for a in _actors.values():
+		a.queue_free()
+	_actors.clear()
 	_shore_tex = null
 	_shore_key = hash(_stage.river.water)
 	_paint_basins()
@@ -166,7 +178,7 @@ func _rebuild(time: float) -> void:
 	_cells = null
 	_land.mesh = _land_mesh()
 	_land.material_override = _land_mat
-	_fall.mesh = _cascade()
+	_build_extras()
 
 
 ## Height of the land before any carving.
@@ -177,9 +189,11 @@ func _land_y(x: float, z: float) -> float:
 	if out > 0.0:
 		var rise := out / MARGIN
 		var tall := 0.4 + 2.0 * Rng.value_noise(x * 0.33 + 40.0, z * 0.33 + 7.0, _seed) + 0.5 * clampf(1.0 - (x + z + 5.2) / 7.0, 0.0, 1.0)
-		var gap := absf(z - World.cy(_stage.world.spring) - 0.5)
-		if x < 0.0:
-			tall *= clampf(gap / 1.6, 0.12, 1.0)
+		if _stage.world.biome == World.Biome.MOUNTAINS:
+			tall *= 1.2
+		for s in _sources():
+			if x < 0.0:
+				tall *= clampf(absf(z - s) / 1.6, 0.12, 1.0)
 		y += rise * rise * (3.0 - 2.0 * rise) * tall
 	return y
 
@@ -296,22 +310,120 @@ func _water_mesh() -> ArrayMesh:
 	return mesh
 
 
-## The rocks above the spring and the water falling from them.
-func _cascade() -> ArrayMesh:
+# --- Rocks, falls and buildings --------------------------------------------------------
+## Rows (z) where water flows in from the hills on the left.
+func _sources() -> Array:
+	var out := []
+	if _stage.world.source == World.Source.SPRING:
+		out.append(World.cy(_stage.world.spring) + 0.5)
+	if _stage.world.find_kind(World.TIGRIS) != null:
+		out.append(TIGRIS_Z)
+	return out
+
+
+func _add(mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = mat
+	add_child(m)
+	_extras.append(m)
+	return m
+
+
+func _build_extras() -> void:
+	var w := _stage.world
+	var grey := w.biome == World.Biome.MOUNTAINS
+	var rock := Color("a7acb8") if grey else Props.ROCK
+	if w.source == World.Source.SPRING:
+		_cascade(World.cy(w.spring) + 0.5, rock, null, 0.42)
+	else:
+		# The stage above pours down out of the sky.
+		var p := _mid(w.spring)
+		var path := PackedVector3Array()
+		for i in 13:
+			path.append(Vector3(p.x, 14.0 - i * 1.18, p.y))
+		_ribbon(path, Vector3(0.36, 0, -0.36), null, 0.0, 0.0)
+	for s in w.sites:
+		var c: Vector2 = s.center()
+		match s.kind:
+			World.FALL:
+				var right: bool = s.x + s.w == N
+				var out := Vector3.RIGHT if right else Vector3.BACK
+				var o := Vector3(N, 0, c.y) if right else Vector3(c.x, 0, N)
+				var path := PackedVector3Array([o - out * 0.05 + Vector3(0, -0.17, 0), o + out * 0.22 + Vector3(0, -0.24, 0), o + out * 0.36 + Vector3(0, -0.7, 0)])
+				for i in 9:
+					path.append(o + out * 0.4 + Vector3(0, -1.5 - i * 2.2, 0))
+				_ribbon(path, Vector3(0, 0, 0.74) if right else Vector3(0.74, 0, 0), s, 0.35, 1.0)
+				var k := MeshKit.new()
+				for side: float in [-1.0, 1.0]:
+					var at := o - out * 0.45 + (Vector3(0, 0, 1.2) if right else Vector3(1.2, 0, 0)) * side
+					k.gem(0.42, 1, 0.16, MeshKit.at(at + Vector3(0, 0.15, 0), Vector3(1, 0.95, 1)), rock)
+					k.gem(0.24, 0, 0.1, MeshKit.at(at - out * 0.55 + Vector3(0, 0.1, 0)), rock.darkened(0.08))
+				_add(k.build(), _prop_mat)
+			World.TIGRIS:
+				_cascade(TIGRIS_Z, rock, s, 0.6)
+				_ribbon(PackedVector3Array([Vector3(23.95, -0.17, TIGRIS_Z), Vector3(24.22, -0.24, TIGRIS_Z), Vector3(24.36, -0.7, TIGRIS_Z), Vector3(24.4, -3, TIGRIS_Z), Vector3(24.4, -6, TIGRIS_Z), Vector3(24.4, -10, TIGRIS_Z), Vector3(24.4, -15, TIGRIS_Z), Vector3(24.4, -21, TIGRIS_Z)]), Vector3(0, 0, 0.6), s, 0.92, 1.0)
+			World.TEMPLE:
+				var o := Vector3(c.x, 0.12, c.y)
+				_add(Props.mesh("Temple"), _prop_mat).position = o
+				# Water: down the stair, then along each terrace.
+				_ribbon(PackedVector3Array([o + Vector3(0, 1.7, 0.5), o + Vector3(0, 1.64, 0.62), o + Vector3(0, 1.1, 1.08), o + Vector3(0, 0.56, 1.54), o + Vector3(0, 0.03, 2.0)]), Vector3(0.24, 0, 0), s, 0.02, 0.45)
+				for t in 3:
+					var y: float = Props.TIERS[t][1] + 0.05
+					var z: float = (Props.TIERS[t][0] + Props.TIERS[t + 1][0]) / 2.0 - 0.02
+					var x: float = Props.TIERS[t][0] - 0.12
+					for side: float in [-1.0, 1.0]:
+						_ribbon(PackedVector3Array([o + Vector3(side * 0.4, y, z), o + Vector3(side * x, y, z)]), Vector3(0, 0, 0.09), s, 0.75 - t * 0.14, 0.85 - t * 0.14)
+			World.SHRINE:
+				_add(Props.mesh("Shrine"), _prop_mat).transform = Transform3D(Basis(Vector3.UP, PI / 4.0), Vector3(c.x, 0.02, c.y))
+				_ribbon(PackedVector3Array([Vector3(c.x, 1.72, c.y), Vector3(c.x, 1.2, c.y), Vector3(c.x, 0.6, c.y), Vector3(c.x, -0.16, c.y)]), Vector3(0.24, 0, -0.24), s, 0.3, 0.9)
+			_:
+				if World.is_puzzle(s.kind):
+					_add(Props.mesh("Stele"), _prop_mat).transform = Transform3D(Basis(Vector3.UP, PI / 4.0), Vector3(c.x, 0.02, c.y))
+
+
+## Rocks on the left hills with water falling from them at row `z`.
+func _cascade(z: float, rock: Color, site: World.Site, half: float) -> void:
 	var k := MeshKit.new()
-	var z := World.cy(_stage.world.spring) + 0.5
-	for r in [[-1.5, 0.75, -0.95, 0.85], [-1.6, 0.7, 0.95, 0.8], [-2.0, 1.2, 0.0, 0.95], [-0.7, 0.2, -0.95, 0.42], [-0.6, 0.2, 0.9, 0.38]]:
-		k.gem(r[3], 1, 0.15, MeshKit.at(Vector3(r[0], r[1], z + r[2]), Vector3(1, 1.05, 1)), Props.ROCK)
-	var path := [Vector3(-1.5, 1.6, 0), Vector3(-1.0, 1.5, 0), Vector3(-0.72, 0.9, 0), Vector3(-0.6, -0.14, 0)]
-	for i in 3:
-		for s in [[-0.42, -0.34, "eaf6ff"], [-0.34, 0.0, "2f6cd8"], [0.0, 0.34, "3f86e4"], [0.34, 0.42, "eaf6ff"]]:
-			var a: Vector3 = path[i] + Vector3(0, 0, z)
-			var b: Vector3 = path[i + 1] + Vector3(0, 0, z)
-			var l := Vector3(0, 0, s[0])
-			var r := Vector3(0, 0, s[1])
-			k.tri(a + l, b + l, b + r, Vector3(1, 1, 0), Color(s[2]))
-			k.tri(a + l, b + r, a + r, Vector3(1, 1, 0), Color(s[2]))
-	return k.build()
+	var side := half + 0.53
+	for r in [[-1.5, 0.75, -side, 0.85], [-1.6, 0.7, side, 0.8], [-2.0, 1.2, 0.0, 0.95], [-0.7, 0.2, -side, 0.42], [-0.6, 0.2, side - 0.05, 0.38]]:
+		k.gem(r[3], 1, 0.15, MeshKit.at(Vector3(r[0], r[1], z + r[2]), Vector3(1, 1.05, 1.0 + maxf(half - 0.42, 0.0))), rock)
+	_add(k.build(), _prop_mat)
+	_ribbon(PackedVector3Array([Vector3(-1.5, 1.6, z), Vector3(-1.0, 1.5, z), Vector3(-0.72, 0.9, z), Vector3(-0.6, -0.14, z), Vector3(0.05, -0.15, z)]), Vector3(0, 0, half), site, 0.0, 0.06)
+
+
+## A ribbon of falling water along `path`, `half` to each side. It appears as
+## its place's progress goes from `from` to `to` (always there without a place).
+func _ribbon(path: PackedVector3Array, half: Vector3, site: World.Site, from: float, to: float) -> void:
+	const COLS := 6
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var along := 0.0
+	for i in path.size() - 1:
+		var next := along + path[i].distance_to(path[i + 1])
+		var shows := lerpf(from, to, float(i) / (path.size() - 1))
+		for j in COLS:
+			var a := -1.0 + 2.0 * j / COLS
+			var b := -1.0 + 2.0 * (j + 1) / COLS
+			var r := Rng.hashf(j, i / 4, 507)
+			for q in [[i, a], [i + 1, a], [i + 1, b], [i, a], [i + 1, b], [i, b]]:
+				v.append(path[q[0]] + half * q[1])
+				uv.append(Vector2(q[1], along if q[0] == i else next))
+				uv2.append(Vector2(shows, r))
+		along = next
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/fall.gdshader")
+	_paint_lapis(mat)
+	_add(mesh, mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_falls.append([mat, site])
 
 
 # --- Shore map ----------------------------------------------------------------
@@ -323,16 +435,25 @@ func _paint_basins() -> void:
 		_shore[i * 4 + 2] = 0.0
 	for k in _stage.world.sites.size():
 		var s: World.Site = _stage.world.sites[k]
-		if not [World.POND, World.BASIN, World.MARSH].has(s.kind):
+		if not [World.POND, World.BASIN, World.MARSH, World.SHRINE, World.FALL, World.TIGRIS].has(s.kind):
 			continue
 		var c := s.center()
 		var r := Vector2(s.w / 2.0 - 0.1, s.h / 2.0 - 0.1)
+		if s.kind == World.SHRINE:
+			r = Vector2(0.95, 0.95)
 		for j in range(maxi(int((s.y - 2) * RES), 0), mini((s.y + s.h + 2) * RES, n)):
 			for i in range(maxi(int((s.x - 2) * RES), 0), mini((s.x + s.w + 2) * RES, n)):
 				var p := Vector2(i + 0.5, j + 0.5) / RES
 				var e := (p - c) / r
 				var d := (e.length() - 1.0) * minf(r.x, r.y)
-				if s.kind == World.MARSH:
+				if s.kind == World.TIGRIS:
+					# A wide bed from the hills to the island's right edge.
+					d = absf(p.y - TIGRIS_Z - 0.05 * sin(p.x * 0.9)) - 0.6
+				elif s.kind == World.FALL:
+					# A short channel that opens on the island's edge.
+					var edge := Vector2(N + 1, c.y) if s.x + s.w == N else Vector2(c.x, N + 1)
+					d = p.distance_to(Geometry2D.get_closest_point_to_segment(p, c, edge)) - 0.74
+				elif s.kind == World.MARSH:
 					# Reed beds stand as islets between the channels.
 					for m in range(0, MARSH_REEDS.size(), 2):
 						var o := c + Vector2(MARSH_REEDS[m][0], MARSH_REEDS[m][1]) * r
@@ -349,9 +470,12 @@ func _paint_streams(instant: bool) -> void:
 	for i in range(0, _shore.size(), 4):
 		_shore[i + 3] = lerpf(_shore[i + 3], _shore[i], mix)
 		_shore[i] = FAR
-	var w := _stage.world
-	var sp := Vector2(World.cx(w.spring), World.cy(w.spring)) + Vector2(0.5, 0.5)
-	_segment(Vector2(0.0, sp.y), sp)
+	var sp := _mid(_stage.world.spring)
+	if _stage.world.source == World.Source.SPRING:
+		_segment(Vector2(0.0, sp.y), sp)
+	else:
+		# The plunge pool under the fall from the stage above.
+		_segment(sp, sp, 0.4)
 	for b in _stage.river.branches:
 		var pts := PackedVector2Array([_mid(b.origin)])
 		for c in b.cells:
@@ -387,17 +511,18 @@ static func _mid(i: int) -> Vector2:
 	return Vector2(World.cx(i) + 0.5, World.cy(i) + 0.5)
 
 
-func _segment(a: Vector2, b: Vector2) -> void:
+## Stamp a stretch of water, `wide` cells wider than a stream on each side.
+func _segment(a: Vector2, b: Vector2, wide := 0.0) -> void:
 	var n := N * RES
-	var lo := (a.min(b) - Vector2.ONE * 1.2) * RES
-	var hi := (a.max(b) + Vector2.ONE * 1.2) * RES
+	var lo := (a.min(b) - Vector2.ONE * (1.2 + wide)) * RES
+	var hi := (a.max(b) + Vector2.ONE * (1.2 + wide)) * RES
 	for j in range(maxi(int(lo.y), 0), mini(int(hi.y) + 1, n)):
 		for i in range(maxi(int(lo.x), 0), mini(int(hi.x) + 1, n)):
 			var p := Vector2(i + 0.5, j + 0.5) / RES
-			var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b))
+			var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) - wide
 			var at := (j * n + i) * 4
 			if d < _shore[at]:
-				_shore[at] = d
+				_shore[at] = maxf(d, 0.0)
 
 
 func _paint_cells() -> void:
@@ -470,10 +595,14 @@ func _fill_multi(kind: String, list: Array) -> void:
 	var m: MultiMesh = _multi[kind].multimesh
 	m.instance_count = list.size()
 	var sway: float = Props.SWAY.get(kind, 0.0)
+	# Grey stone in the mountains.
+	var tint := Color.WHITE
+	if _stage.world.biome == World.Biome.MOUNTAINS and kind in ["Boulder", "Rock", "Stone"]:
+		tint = Color(0.8, 0.9, 1.25)
 	for k in list.size():
 		var it: Array = list[k][0]
 		m.set_instance_transform(k, Transform3D(Basis(Vector3.UP, it[2]).scaled(Vector3.ONE * it[3]), it[1]))
-		m.set_instance_color(k, Color.WHITE)
+		m.set_instance_color(k, tint)
 		m.set_instance_custom_data(k, Color(it[4], list[k][1], 1.0, sway))
 
 
@@ -483,9 +612,10 @@ func _wanted() -> Dictionary:
 	var w := _stage.world
 	var life := _stage.life
 	var river := _stage.river
-	var put := func(key, kind: String, x: float, z: float, size := 1.0, y := 99.0):
+	# With a `yaw`, the object stands exactly so; without one, it varies.
+	var put := func(key, kind: String, x: float, z: float, size := 1.0, y := 99.0, yaw := 99.0):
 		var h := Rng.hashf(hash(key) & 0xFFFFFF, 3, 11)
-		out[key] = [kind, Vector3(x, (_ground_y(x, z) - 0.03) if y == 99.0 else y, z), h * TAU, size * (0.88 + 0.24 * h)]
+		out[key] = [kind, Vector3(x, (_ground_y(x, z) - 0.03) if y == 99.0 else y, z), h * TAU if yaw == 99.0 else yaw, size * ((0.88 + 0.24 * h) if yaw == 99.0 else 1.0)]
 
 	for i in World.n():
 		var x := World.cx(i)
@@ -494,7 +624,11 @@ func _wanted() -> Dictionary:
 			var h := Rng.hashf(x, y, _seed + 41)
 			put.call(i, "Boulder" if h < 0.7 else "Rock", x + 0.5, y + 0.5)
 			continue
-		if river.water[i] or w.fountain[i] or w.occupied[i] or w.site_at[i] != World.NO_SITE or i == w.spring:
+		if w.fountain[i]:
+			var t := w.find_kind(World.TEMPLE)
+			put.call(i, "FountainWet" if t != null and t.progress() > 0.78 else "Fountain", x + 0.5, y + 0.5, 1.0, _land_y(x + 0.5, y + 0.5), 0.0)
+			continue
+		if river.water[i] or w.occupied[i] or w.site_at[i] != World.NO_SITE or i == w.spring:
 			continue
 		var kind := _decor(i)
 		if kind != "":
@@ -508,20 +642,32 @@ func _wanted() -> Dictionary:
 		var o := -0.5 - Rng.hashf(k, 2, _seed + 60) * (MARGIN - 0.9)
 		var x := t if k % 2 else o
 		var z := o if k % 2 else t
-		if x < 0.5 and absf(z - World.cy(w.spring) - 0.5) < 2.0:
+		if x < 0.5 and _sources().any(func(s): return absf(z - s) < 2.0):
 			continue
 		var near := World.idx(clampi(int(x), 0, N - 1), clampi(int(z), 0, N - 1))
 		var alive := life.green[near] > 0.5 or life.meadow[near] > 0.5 + 0.4 * life.h2[near]
-		var kind := "Pine" if alive else "DeadTree"
+		var kind := _hill_plant(k) if alive else "DeadTree"
 		if k % 5 == 0:
 			kind = "Boulder"
 		elif not alive and k % 3:
 			kind = "Twigs"
 		put.call("hill%d" % k, kind, x, z, 1.05)
 
+	if w.source == World.Source.POOL:
+		var sp := _mid(w.spring)
+		for n in 8:
+			var a := n / 8.0 * TAU + 0.3
+			put.call("pool%d" % n, "MossStone" if n % 3 else "Rock", sp.x + cos(a) * 1.12, sp.y + sin(a) * 1.12, 1.1)
 	for k in w.sites.size():
 		_site_decor(w.sites[k], k, put)
 	return out
+
+
+## Trees of the hills: pines, but palms and bushes over the desert dunes.
+func _hill_plant(k: int) -> String:
+	if _stage.world.biome == World.Biome.DESERT:
+		return "Palm" if k % 3 == 0 else "Bush"
+	return "Pine"
 
 
 ## The object on a free cell. Trees match Life's obstacles exactly.
@@ -582,6 +728,29 @@ func _site_decor(s: World.Site, k: int, put: Callable) -> void:
 			for n in 3:
 				if p > 0.25 + n * 0.28:
 					put.call(id + "t" + "c".repeat(n + 1), "Crown%d" % n, c.x, c.y)
+		World.SHRINE:
+			for n in 8:
+				var a := n / 8.0 * TAU + 0.4
+				put.call(id + str(n), ("MossStone" if n % 2 else "FlowerBush") if alive else "Stone", c.x + cos(a) * 1.25, c.y + sin(a) * 1.25)
+			for f in Fauna.fountains(_stage.world, s):
+				var q: Vector2 = f / World.TILE
+				put.call(id + str(q), "FountainWet" if alive else "Fountain", q.x, q.y, 0.85, _land_y(q.x, q.y), 0.0)
+		World.TEMPLE:
+			# Hanging gardens: the terraces turn green one after the other.
+			var n := 0
+			for t in 3:
+				var e: float = Props.TIERS[t][0] - 0.16
+				for q in [[1.0, 0.9], [1.0, -0.9], [1.0, 0.0], [-0.9, 1.0], [0.75, 1.0], [-0.5, 1.0]]:
+					n += 1
+					if p > 0.4 + t * 0.15 + 0.02 * (n % 6):
+						put.call(id + str(n), "Bush", c.x + q[0] * e, c.y + q[1] * e, 0.55, Props.TIERS[t][1] + 0.12)
+		World.TIGRIS:
+			for n in 26:
+				var h := Rng.hashf(n, 3, 977)
+				var x := 0.7 + n * 0.88 + h * 0.4
+				if x < 23.3:
+					var grown := p * N > x
+					put.call(id + str(n), ("Reeds" if h < 0.4 else "TallReeds") if grown else "Stalks", x, 2.12 + h * 0.35)
 		World.MARSH:
 			for n in MARSH_REEDS.size():
 				var grown := p > (n + 1.0) / (MARSH_REEDS.size() + 1.0)
@@ -596,6 +765,7 @@ func _site_decor(s: World.Site, k: int, put: Callable) -> void:
 const MODELS := {
 	Fauna.FROG: "Frog", Fauna.DEER: "Deer", Fauna.BEAR: "Bear", Fauna.FOX: "Fox", Fauna.RABBIT: "Rabbit",
 	Fauna.DUCK: "Duck", Fauna.PELICAN: "Pelican", Fauna.BUFFALO: "Buffalo", Fauna.FISH: "Fish",
+	Fauna.HERON: "Heron", Fauna.WOLF: "Wolf",
 	Fauna.BIRD: "Bird", Fauna.KINGFISHER: "Kingfisher", Fauna.DRAGONFLY: "Dragonfly", Fauna.BUTTERFLY: "Butterfly",
 }
 const FLYERS := [Fauna.BIRD, Fauna.KINGFISHER, Fauna.DRAGONFLY, Fauna.BUTTERFLY]
@@ -640,6 +810,25 @@ func _move_critters(time: float, dt: float) -> void:
 			m.nodes[k].transform = Transform3D(Basis(Vector3.UP, m.yaw) * Basis.from_scale(Vector3(size, size * flap, size)), Vector3(here.x, y, here.y))
 
 
+## The story's characters: they face each other, hop when they shout, and fade
+## as they leave the island.
+func _move_actors(actors: Array, time: float) -> void:
+	for k in actors.size():
+		var a: Story.Actor = actors[k]
+		if not _actors.has(k):
+			var m := _instance(a.sprite)
+			m.material_override = _prop_mat.duplicate()
+			_actors[k] = m
+		var node: MeshInstance3D = _actors[k]
+		var x := a.x / World.TILE
+		var z := a.y / World.TILE
+		# Facing right on screen, left, or walking off toward the front corner.
+		var yaw := -PI / 4.0 if a.leaving else (-PI * 0.42 if a.flip else -PI * 0.08)
+		var step := absf(sin(time * 8.0 + k)) * 0.05 if a.leaving else 0.0
+		node.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(x, _ground_y(clampf(x, 0, N - 0.01), clampf(z, 0, N - 0.01)) + a.lift() / 9.8 + step, z))
+		node.material_override.set_shader_parameter("fade", a.alpha)
+
+
 # --- Marks over the picture (drawn in canvas pixels, at screen resolution) -----------
 static func draw_marks(ci: CanvasItem, stage: Valley.Stage, time: float, show_exits: bool) -> void:
 	var ink := Color(0.08, 0.15, 0.36)
@@ -654,6 +843,7 @@ static func draw_marks(ci: CanvasItem, stage: Valley.Stage, time: float, show_ex
 			Fauna.P.PETAL: _diamond(ci, q, 1.1, Color(Props.CORAL[1] if p.variant == 0 else Color.WHITE, minf(a * 1.5, 0.95)))
 			Fauna.P.SPARKLE: _diamond(ci, q, 1.3 * a + 0.3, Color(1.0, 0.86, 0.4, a))
 			Fauna.P.BUBBLE: ci.draw_circle(q, 0.7, Color(0.92, 0.98, 1.0, a * 0.9))
+			Fauna.P.JET: ci.draw_circle(q - Vector2(0, p.height() + 5.0), 0.75, Color(0.9, 0.97, 1.0, 0.95))
 			Fauna.P.DUST: _diamond(ci, q, 1.2, Color(0.98, 0.93, 0.82, a * 0.9))
 
 	# A soft line along the banks where a new branch can start.
@@ -669,25 +859,50 @@ static func draw_marks(ci: CanvasItem, stage: Valley.Stage, time: float, show_ex
 			ci.draw_line(a, b, Color(ink, 0.28 + 0.12 * pulse), 2.6, true)
 			ci.draw_line(a, b, Color(1, 1, 1, 0.65 + 0.35 * pulse), 1.2, true)
 
-	# Rings: white while asleep, gold as they fill.
+	# Rings: white while asleep, gold as they fill. Steles carry their number:
+	# white when it's their turn, red while locked, gold when held.
 	for s in stage.world.sites:
+		if s.kind == World.FALL:
+			continue
 		var q := Gfx.iso(s.center() * t)
 		var lift := 20.0
+		var r := 6.5
 		match s.kind:
 			World.OLD_TREE: lift = 40.0
 			World.GROVE: lift = 30.0
 			World.MARSH: lift = 24.0
+			World.TEMPLE: lift = 43.0; r = 10.0
+			World.SHRINE: lift = 31.0; r = 7.0
+		var num := World.puzzle_num(s.kind)
+		if num > 0:
+			lift = 29.0
+			r = 10.0
 		q.y -= lift
+		var glow := 0.75 + 0.25 * sin(time * 1.8 + q.x * 0.05)
 		if s.state == World.ALIVE:
 			if s.t < 1.6:
 				var f: float = s.t / 1.6
-				ci.draw_arc(q, 6.0 + f * 7.0, 0, TAU, 48, Color(1.0, 0.86, 0.4, 1.0 - f), 1.6 * (1.0 - f) + 0.4, true)
+				ci.draw_arc(q, r + f * 7.0, 0, TAU, 48, Color(1.0, 0.86, 0.4, 1.0 - f), 1.6 * (1.0 - f) + 0.4, true)
+				if num > 0:
+					Icons.numeral(ci, num, q, Color(1.0, 0.86, 0.4, 1.0 - f))
 			continue
-		ci.draw_arc(q, 6.5, 0, TAU, 48, Color(ink, 0.75), 3.4, true)
-		var glow := 0.75 + 0.25 * sin(time * 1.8 + q.x * 0.05)
-		ci.draw_arc(q, 6.5, 0, TAU, 48, Color(1, 1, 1, glow if s.state == World.DORMANT else 0.35), 1.8, true)
+		if s.state == World.DORMANT and (s.kind == World.SHRINE or (s.kind == World.TIGRIS and not stage.world.tigris_open)):
+			# Waiting for the puzzle or the rest of the valley: a faint ring.
+			ci.draw_arc(q, r, 0, TAU, 48, Color(ink, 0.25), 2.6, true)
+			ci.draw_arc(q, r, 0, TAU, 48, Color(1, 1, 1, 0.4 * glow), 1.2, true)
+			continue
+		var col := Color(1, 1, 1, glow if s.state == World.DORMANT else 0.35)
+		if num > 0:
+			if s.state == World.HELD:
+				col = Icons.GOLD
+			elif not stage.world.puzzle_ready(num):
+				col = Color(1.0, 0.36, 0.28, 0.7 + 0.3 * glow)
+			ci.draw_circle(q, r, Color(ink, 0.8), true, -1.0, true)
+			Icons.numeral(ci, num, q, Color(col, 1.0))
+		ci.draw_arc(q, r, 0, TAU, 48, Color(ink, 0.75), 3.4, true)
+		ci.draw_arc(q, r, 0, TAU, 48, col, 1.8, true)
 		if s.state == World.FILLING:
-			ci.draw_arc(q, 6.5, -PI / 2.0, -PI / 2.0 + TAU * s.progress(), 48, Props.GOLD.lightened(0.2), 2.0, true)
+			ci.draw_arc(q, r, -PI / 2.0, -PI / 2.0 + TAU * s.progress(), 48, Icons.GOLD, 2.0, true)
 
 
 static func _diamond(ci: CanvasItem, p: Vector2, r: float, col: Color) -> void:

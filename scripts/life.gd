@@ -182,7 +182,7 @@ func refresh(world: World, river: River, now: float) -> void:
 			_meadow_start[i] = now + 1.5 + dd * 0.3 + _hash[i] * 0.6
 
 
-## Greenery for a grown cell (`lsh` in 0..1), as a sprite name ("" for bare grass).
+## Greenery for a grown cell (`lsh` in 0..1), as an object name ("" for bare grass).
 func green_decor(world: World, i: int, lsh: float) -> String:
 	var spr := _green_decor_plain(world, i, lsh)
 	# Regions: pines in the mountains, few trees in the desert, reeds in the marshes.

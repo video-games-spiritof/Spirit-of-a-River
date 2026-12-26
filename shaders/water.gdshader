@@ -9,6 +9,8 @@ uniform vec3 light : source_color;
 uniform vec3 foam : source_color;
 uniform float now;
 uniform float fill[12];
+// The Tigris fills from left to right (0: not on this stage).
+uniform int tigris = 0;
 
 varying flat float rnd;
 varying vec2 at;
@@ -19,6 +21,9 @@ void vertex() {
 	at = VERTEX.xz;
 	int k = int(texelFetch(shores, ivec2(clamp(UV / GRID, 0.0, 0.999) * vec2(textureSize(shores, 0))), 0).b + 0.5);
 	level = fill[clamp(k, 0, 11)];
+	if (tigris > 0 && k == tigris) {
+		level = clamp((level * 1.15 - UV.x / GRID) * 9.0, 0.0, 1.0);
+	}
 	float s = stream_at(VERTEX.xz);
 	VERTEX.y = s < 0.8 ? WATER_Y : mix(BED_Y - 0.05, WATER_Y, level);
 }

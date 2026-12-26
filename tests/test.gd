@@ -108,9 +108,6 @@ func test_play() -> void:
 ## for everything it plants, and keeps up while a bot plays Nasiriyah.
 func test_lowpoly() -> void:
 	World.set_dims(24, 24)
-	for c in Country.CITY_COUNT:
-		var v := Valley.new(77, World.for_city(Country.step(c), Country.biome(c), 77 + c), Story.scene_for(c))
-		check(Stage3D.supports(v) == (c == 0), "only Nasiriyah is low poly so far (city %d)" % c)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1600, 900)
 	add_child(vp)
@@ -142,6 +139,19 @@ func test_lowpoly() -> void:
 			var on_screen: Vector2 = f[1] + Gfx.iso(p * World.TILE) * f[0]
 			check(s3.camera.unproject_position(Vector3(p.x, 0, p.y)).distance_to(on_screen) < 0.6, "3D and 2D agree at %s" % p)
 		print("3D view: %.2f ms a frame on average, %.1f ms at worst (CPU)" % [total / 1000.0 / frames, slowest / 1000.0])
-	for m in s3._multi:
-		check(Props.mesh(m).get_surface_count() == 1, "model " + m)
+	# Every stage of every city can be shown.
+	for c in Country.CITY_COUNT:
+		var layouts := World.for_city(Country.step(c), Country.biome(c), 77 + c)
+		if c == Country.FINAL_CITY:
+			layouts[0].kinds.insert(0, World.TIGRIS)
+		var v := Valley.new(77 + c, layouts, Story.scene_for(c))
+		var t0 := Time.get_ticks_usec()
+		for k in v.stages.size():
+			v.cur = k
+			s3.show_stage(v.st(), Vector2(480, 270), v.time, 0.03, v.actors())
+			check(s3._actors.size() == v.actors().size(), "characters of city %d" % c)
+		if c == Country.FINAL_CITY:
+			print("building a stage takes %.0f ms" % ((Time.get_ticks_usec() - t0) / 1000.0 / v.stages.size()))
+	for m in Props._cache:
+		check(Props.mesh(m).surface_get_arrays(0)[Mesh.ARRAY_COLOR][0].g > 0.05, "no model for " + m)
 	vp.free()
