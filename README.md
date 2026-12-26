@@ -2,7 +2,9 @@
 
 A relaxing, contemplative game inspired by Terra Nil. You are the spirit of a spring in a dry little valley. You lead your stream to sleeping places, wait while they come alive, and grow new branches until the whole valley breathes again, city by city, across Iraq.
 
-This is the **Godot 4.7 port** (GDScript, Compatibility renderer) of the Rust/macroquad game (v1.8). It plays the same: same journey, places, puzzle, story scenes, sound and look. It's built for modest hardware: Intel Macs, old laptops and integrated GPUs.
+It's made with **Godot 4.7** (GDScript, Compatibility renderer), and built for modest hardware: Intel Macs, old laptops and integrated GPUs.
+
+**The look is low poly**, in a style called *Lapis facets*: cut-stone shapes in turquoise, lapis blue and gold, on floating islands seen by a fixed camera.
 
 ## Play
 
@@ -15,6 +17,7 @@ The game shows no text while you play: only the ending line, "The valley breathe
 | Travel between stages | Rest the cursor on a three-waves sign |
 | Pause | `Space` |
 | Fullscreen | `F` or `F11` (starts fullscreen) |
+| Show the frame rate | `F3` |
 | Leave a valley | ⌂ button (top-right), or `Esc` |
 | Leave the map | Menu button, or `Esc` |
 | After the ending | Click to return to the country map |
@@ -36,7 +39,7 @@ You revitalize **Iraq, 14 cities**, from Nasiriyah to Mosul:
 
 On the map: **white** = not yet available, **glowing blue** = available, **green leaf** = revitalized. Hover over a point to see its name; click a blue one to go there. Replaying a revitalized city doesn't change your progress. When all 14 are alive: "The land breathes again."
 
-**Regions.** Marshes (Nasiriyah: dark mud, reed stubs, the reed marsh), river plains (warm sand, the meadow), western desert (Samawah, Najaf, Karbala: pale dunes, the stone basin) and northern mountains (Kirkuk, Sulaymaniyah, Erbil, Mosul: grey stony ground, pines, the grove).
+**Regions.** All share one palette; the dry ground and the plants change. Marshes (Nasiriyah: dark mud, reeds, date palms, the reed marsh), river plains (warm sand, the meadow), western desert (Samawah, Najaf, Karbala: pale dunes, palms and bushes, the stone basin) and northern mountains (Kirkuk, Sulaymaniyah, Erbil, Mosul: grey stone, pines, the grove).
 
 **Stages.**
 - **Two stages (Samawah):** a waterfall on the right edge leads down to a lower stage fed by a plunge pool. Reaching the waterfall costs your branch, refunded when you land. Branch points travel with you.
@@ -88,7 +91,7 @@ godot --headless --path . --export-release "Linux"   build/linux/SpiritOfARiver.
 godot --headless --path . res://tests/test.tscn
 ```
 
-They check the city graph and merges, story placement and line order, that every valley is generated with all places reachable, and they **auto-play** Nasiriyah, Diwaniyah, Najaf and Mosul to the end (a small bot in `tests/autoplay.gd` finds stream paths). About a minute.
+They check the city graph and merges, story placement and line order, that every valley is generated with all places reachable, and they **auto-play** Nasiriyah, Diwaniyah, Najaf and Mosul to the end (a small bot in `tests/autoplay.gd` finds stream paths). They also check that the 3D view lines up with the 2D grid, follows whole games, and can show every stage of every city. About a minute.
 
 Screenshots (needs a display, or `xvfb-run`):
 
@@ -96,24 +99,15 @@ Screenshots (needs a display, or `xvfb-run`):
 godot --path . res://tests/shot.tscn -- <city|menu|map> <seconds of auto-play> out.png [stage]
 ```
 
-## Replacing art
+## Low-poly art
 
-Every sprite is **one PNG per sprite** in `assets/sprites/` (`Tree.png`, `Deer0.png`, `Soldier.png`…), loaded by name. To repaint one:
-1. Open the PNG in your editor (Aseprite, Pixelorama…) and paint over it. Keep transparent pixels transparent; any size works.
-2. Save it with the same name. Godot re-imports it on its own.
+Every 3D object is **built in code** in `scripts/lowpoly/props.gd` from a few flat-shaded parts, with its colours at the top of the file. To replace one with your own model:
+1. Model it in Blender (or any 3D tool): 1 unit = 1 cell, standing on the ground, animals facing +X, colours painted on the vertices.
+2. In Godot, save its mesh as `assets/models/<Name>.res` (`Tree.res`, `Palm.res`, `Deer.res`…). It takes over from the built one.
 
-How sprites are placed:
-- sprites stand on their **bottom-centre**, so a taller tree simply grows upward;
-- two-frame animations are `Name0` / `Name1` (walk or wing beat);
-- sprites face **right**; the game mirrors them when they walk left;
-- trees, bushes, reeds and flowers sway: the top shifts by a pixel while the bottom 2–3 rows stay put;
-- a missing PNG shows nothing (with a warning) rather than crashing.
+The regions' dry colours are in `Stage3D.PALETTES`. Story characters are `Cesar`, `Soldier`, `Altair`, `Samira`, `Adam` and `Cain` (names never appear in the game).
 
-Story characters: `Cesar`, `Soldier`, `Altair`, `Samira`, `Adam`, `Cain` (file names only; names never appear in the game). HUD icons: `Undo`, `Home`, `Drop`, `Leaf`.
-
-Drawn in code rather than as PNGs: the ground (`shaders/ground.gdshader`), the island cliffs, the water temple (`Render.draw_ziggurat`), fountains, rings, numerals and the waves sign.
-
-The palette is DawnBringer 32 (`Gfx.PAL` in `scripts/gfx.gd`).
+The HUD icons, waves signs and numerals are drawn as vectors in `scripts/icons.gd`. The country map is built in `scripts/country_map.gd`.
 
 ## Sound
 
@@ -131,16 +125,18 @@ The music and sounds are synthesized (seed 7) and saved as WAVs in `assets/audio
 | `scripts/fauna.gd` | Animals, fish, birds, insects, particles, fountains |
 | `scripts/story.gd` | Story scenes: cast, placement, line timing, characters leaving |
 | `scripts/country.gd` | Cities, links, regions, border and rivers |
-| `scripts/country_map.gd` | The painted map and its markers |
-| `scripts/render.gd` | Island cliffs, ground parameters, y-sorted sprites, temple, rings, numerals, waves sign |
-| `scripts/gfx.gd` | Sprite loading and drawing, isometric projection, palette, shapes, text |
+| `scripts/country_map.gd` | The faceted map and its markers |
+| `scripts/lowpoly/stage3d.gd` | The 3D view of a stage: island, streams, plants, animals, and the rings and marks over it. Reads the game's state, never changes it |
+| `scripts/lowpoly/props.gd`, `mesh_kit.gd` | The low-poly models, and the tool that builds them |
+| `scripts/icons.gd` | Vector icons, waves signs, roman numerals |
+| `scripts/gfx.gd` | Isometric projection, a few shapes, text, day tint |
 | `scripts/audio.gd` | Autoload `Sfx`: music layers and sound effects |
 | `scripts/save.gd` | Autoload `Saves`: 3 slots and volume |
 | `scripts/ctl.gd`, `scripts/layer.gd`, `scripts/rng.gd` | Input state, delegated drawing layers, deterministic noise |
-| `shaders/ground.gdshader` | The ground, computed on the GPU from per-cell data (soil, grass, flowers, water, ponds, chasms, plazas, Tigris) |
-| `shaders/post.gdshader` | Lighting: glow, cloud shadows, light shafts, grading, day tint, vignette |
+| `shaders/land.gdshader`, `water.gdshader`, `fall.gdshader`, `prop.gdshader` | The ground (carved by a shore map), lapis water, falling water, and objects that grow, sway and fade |
+| `shaders/lapis.gdshaderinc` | What they share: the shore map, carving, sky light |
 
-**How a stage is drawn.** Each stage is drawn small (384×266 px) into a `SubViewport`, in three layers: island cliffs, ground (the shader on the island's top face), then sprites sorted by depth. A `TextureRect` scales it to the screen with nearest filtering and the lighting shader. Menus, bubbles and the HUD are drawn on top at screen resolution.
+**How a stage is drawn.** A fixed orthographic camera at 30° matches the 2D isometric projection exactly, so input, rings and signs work the same. The island is one static mesh; streams are drawn into a small *shore map* that lowers the ground and places the water. Plants are `MultiMesh`es that grow on the GPU. The 3D picture is never taller than 1080 lines (`MAX_LINES` in `main.gd`), then scaled to the screen.
 
 ## Tuning knobs
 
@@ -155,5 +151,7 @@ The music and sounds are synthesized (seed 7) and saved as WAVs in `assets/audio
 
 ## Versions
 
-- **v2.0 (now):** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds, headless tests with an auto-playing bot.
+- **v2.2 (now):** the whole game in low poly (*Lapis facets*): all 14 cities, waterfalls, temple, steles, shrine, Tigris, story characters, country map, icons. The pixel art and its renderer are gone.
+- **v2.1:** Nasiriyah and the menu in low poly; `F3` for the frame rate.
+- **v2.0:** moved to Godot 4.7 (GDScript): one PNG per sprite, ground computed on the GPU, ready-made Windows, macOS (universal) and Linux builds, headless tests with an auto-playing bot.
 - **v1.8 and before:** the Rust/macroquad version (see its README).

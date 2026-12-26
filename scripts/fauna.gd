@@ -75,7 +75,7 @@ static func site_geom(s: World.Site) -> Rect2:
 
 
 ## Turn a creature to face where it's going on screen (isometric view:
-## screen x follows world x − y). Sprites face right; tiny moves keep the facing.
+## screen x follows world x − y). Tiny moves keep the facing.
 static func face(c: Critter, dx: float, dy: float) -> void:
 	var sx := dx - dy
 	if absf(sx) > 0.3:

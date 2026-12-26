@@ -5,7 +5,10 @@ extends Control
 const SaveScript := preload("res://scripts/save.gd")
 const Layer := preload("res://scripts/layer.gd")
 const CREAM := Color(1.0, 0.97, 0.88, 1.0)
-const INK := Color(0.13, 0.12, 0.2, 1.0)
+const INK := Color(0.08, 0.15, 0.36, 1.0)
+
+## Tallest 3D picture, in pixels.
+const MAX_LINES := 1080.0
 
 enum Screen { MENU, SLOTS, OPTIONS, COUNTRY, VALLEY }
 
@@ -26,11 +29,13 @@ var time := 0.0
 ## Widgets of this frame, drawn by the overlay: [kind, ...].
 var _ui := []
 
+## The valley is drawn in 3D here, then shown on screen.
 var _viewport: SubViewport
-var _ground_mat: ShaderMaterial
-var _post_mat: ShaderMaterial
+var _stage3d: Stage3D
 var _picture: TextureRect
+var _marks: Node2D
 var _layers := []
+var _show_fps := false
 
 
 func _ready() -> void:
@@ -41,29 +46,23 @@ func _ready() -> void:
 
 	var back := _layer(self, _draw_backdrop)
 	back.name = "Backdrop"
-	# The stage is drawn small, in canvas pixels, then scaled up with lighting.
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
-	_viewport.disable_3d = true
-	_viewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport.own_world_3d = true
+	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.positional_shadow_atlas_size = 0
 	add_child(_viewport)
-	_layer(_viewport, func(ci): if _view(): _view().draw_island(ci))
-	var ground := _layer(_viewport, func(ci): if _view(): Render.draw_ground(ci))
-	_ground_mat = ShaderMaterial.new()
-	_ground_mat.shader = preload("res://shaders/ground.gdshader")
-	ground.material = _ground_mat
-	_layer(_viewport, func(ci): if _view(): _view().draw_scene(ci))
+	_stage3d = Stage3D.new()
+	_viewport.add_child(_stage3d)
 
 	_picture = TextureRect.new()
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_SCALE
-	_picture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_post_mat = ShaderMaterial.new()
-	_post_mat.shader = preload("res://shaders/post.gdshader")
-	_picture.material = _post_mat
+	_picture.texture = _viewport.get_texture()
 	add_child(_picture)
+	_marks = _layer(self, func(ci): if _view(): _view().draw_marks(ci))
 	_layer(self, _draw_overlay)
 
 
@@ -99,6 +98,8 @@ func _process(dt: float) -> void:
 	if Ctl.key(KEY_F) or Ctl.key(KEY_F11):
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	if Ctl.key(KEY_F3):
+		_show_fps = not _show_fps
 	_ui.clear()
 	match screen:
 		Screen.VALLEY: _valley_frame(dt)
@@ -109,30 +110,23 @@ func _process(dt: float) -> void:
 		l.queue_redraw()
 
 
-## Show the stage (or the map) on screen, as large as fits, with lighting.
+## Show the stage on screen, as large as fits.
 func _place_picture(dt: float) -> void:
 	var v := _view()
-	_post_mat.set_shader_parameter("time_s", time)
-	_post_mat.set_shader_parameter("tint", Gfx.day_tint(time))
-	if v != null:
-		var canvas := Gfx.canvas()
-		_viewport.size = Vector2i(canvas)
-		v.paint_ground(_ground_mat, dt)
-		var f := v.fit()
-		_picture.texture = _viewport.get_texture()
-		_picture.position = f[1]
-		_picture.size = canvas * f[0]
-		_post_mat.set_shader_parameter("canvas", canvas)
-		_post_mat.set_shader_parameter("glow", 1.0)
-		_post_mat.set_shader_parameter("clouds", 1.0)
-	elif map != null:
-		_picture.texture = map.texture
-		_picture.position = Vector2.ZERO
-		_picture.size = map.screen
-		_post_mat.set_shader_parameter("canvas", map.img_size)
-		_post_mat.set_shader_parameter("glow", 0.6)
-		_post_mat.set_shader_parameter("clouds", 0.7)
-	_picture.visible = v != null or map != null
+	_picture.visible = v != null
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if v != null else SubViewport.UPDATE_DISABLED
+	if v == null:
+		return
+	var scr := _scr()
+	var f := v.fit()
+	# Never more than MAX_LINES tall, so high-density screens stay light.
+	_viewport.size = Vector2i(scr * minf(1.0, MAX_LINES / scr.y))
+	_stage3d.show_stage(v.st(), scr / f[0], v.time, dt, v.actors())
+	_picture.modulate = Gfx.day_tint(time)
+	_picture.position = Vector2.ZERO
+	_picture.size = scr
+	_marks.position = f[1]
+	_marks.scale = Vector2.ONE * f[0]
 
 
 # --- Widgets ----------------------------------------------------------------------
@@ -186,7 +180,6 @@ func start_valley(c: int, is_replay: bool) -> void:
 	valley.screen = _scr()
 	screen = Screen.VALLEY
 	_place_picture(0.0)
-	valley.paint_ground(_ground_mat, 0.0, true)
 
 
 func open_country() -> void:
@@ -323,11 +316,9 @@ func _menu_frame(dt: float) -> void:
 # --- Drawing ------------------------------------------------------------------------
 func _draw_backdrop(ci: CanvasItem) -> void:
 	var scr := _scr()
-	if screen == Screen.COUNTRY:
-		ci.draw_rect(Rect2(Vector2.ZERO, scr), Color(0.13, 0.12, 0.2))
-	else:
-		Valley.draw_backdrop(ci, scr, time)
-
+	Stage3D.draw_sky(ci, scr)
+	if screen == Screen.COUNTRY and map != null:
+		map.draw(ci)
 
 func _draw_overlay(ci: CanvasItem) -> void:
 	var scr := _scr()
@@ -339,7 +330,7 @@ func _draw_overlay(ci: CanvasItem) -> void:
 	for w in _ui:
 		match w[0]:
 			"dim":
-				ci.draw_rect(Rect2(Vector2.ZERO, scr), Color(0.13, 0.12, 0.2, 0.35))
+				ci.draw_rect(Rect2(Vector2.ZERO, scr), Color(0.06, 0.13, 0.32, 0.38))
 			"text":
 				var x := (scr.x - Gfx.text_width(w[1], w[3])) / 2.0
 				var col: Color = w[4]
@@ -348,7 +339,7 @@ func _draw_overlay(ci: CanvasItem) -> void:
 			"button":
 				var r: Rect2 = w[2]
 				var enabled: bool = w[3]
-				ci.draw_rect(r, Color(0.27, 0.16, 0.24, 0.85) if w[4] else Color(0.13, 0.12, 0.2, 0.72))
+				ci.draw_rect(r, Color(0.14, 0.31, 0.7, 0.95) if w[4] else Color(0.08, 0.15, 0.36, 0.82))
 				var edge := 0.25 if not enabled else (1.0 if w[4] else 0.6)
 				Gfx.rect_lines(ci, r.position.x, r.position.y, r.size.x, r.size.y, 2.0, Color(CREAM, edge))
 				var tw := Gfx.text_width(w[1], fs)
@@ -356,14 +347,13 @@ func _draw_overlay(ci: CanvasItem) -> void:
 				Gfx.text(ci, w[1], r.position.x + (r.size.x - tw) / 2.0, r.position.y + r.size.y / 2.0 + asc * 0.4, fs, Color(CREAM, 1.0 if enabled else 0.35))
 			"slider":
 				var bar: Rect2 = w[1]
-				ci.draw_rect(bar, Color(0.13, 0.12, 0.2, 0.75))
-				ci.draw_rect(Rect2(bar.position, Vector2(bar.size.x * w[2], bar.size.y)), Color(0.42, 0.75, 0.19))
+				ci.draw_rect(bar, Color(INK, 0.8))
+				ci.draw_rect(Rect2(bar.position, Vector2(bar.size.x * w[2], bar.size.y)), Color("3fb592"))
 				Gfx.rect_lines(ci, bar.position.x, bar.position.y, bar.size.x, bar.size.y, 2.0, Color(CREAM, 0.7))
+	if _show_fps:
+		Gfx.text(ci, "%d fps" % Engine.get_frames_per_second(), scr.x * 0.5, fs * 1.4, fs, Color.BLACK)
 	# The spirit wisp is the cursor everywhere (the valley draws its own).
 	if screen != Screen.VALLEY:
 		var m := Ctl.mouse
 		var s := maxf(scr.y / 180.0, 2.0)
-		var r := 1.0 + sin(time * 4.0) * 0.5
-		ci.draw_circle(m, (6.0 + r) * s, Color(0.85, 0.97, 1.0, 0.10))
-		ci.draw_circle(m, (3.0 + r * 0.5) * s, Color(0.9, 1.0, 1.0, 0.25))
-		Gfx.rect(ci, m.x - s, m.y - s, 2.0 * s, 2.0 * s, Color.WHITE)
+		Stage3D.draw_wisp(ci, m, s * 0.7, time)

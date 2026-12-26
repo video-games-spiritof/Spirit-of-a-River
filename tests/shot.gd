@@ -35,7 +35,6 @@ func _ready() -> void:
 		if args.size() > 3:
 			v.state = Valley.PLAYING
 			v.cur = int(args[3])
-		v.paint_ground(main._ground_mat, 0.0, true)
 
 
 func _process(_dt: float) -> void:
